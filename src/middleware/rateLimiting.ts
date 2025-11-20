@@ -177,7 +177,7 @@ export const authRateLimit = createRateLimiter({
     skipSuccessfulRequests: true, // Don't count successful logins
     keyGenerator: (req: Request) => {
         // Rate limit by IP + email combination for more precise limiting
-        const email = req.body?.email || "unknown";
+        const email = (req.body?.email || "unknown").toLowerCase().trim();
         return `${ipKeyGenerator(req.ip || "unknown")}:${email}`;
     }
 });

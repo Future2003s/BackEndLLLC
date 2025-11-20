@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { protect } from "../middleware/auth";
 import { validateAddress, validateUserId } from "../middleware/unifiedValidation";
+import { uploadAvatar as uploadAvatarMiddleware } from "../middleware/upload";
 import {
     getProfile,
     updateProfile,
@@ -9,7 +10,8 @@ import {
     addAddress,
     updateAddress,
     deleteAddress,
-    setDefaultAddress
+    setDefaultAddress,
+    uploadAvatar
 } from "../controllers/userController";
 
 const router = Router();
@@ -20,6 +22,7 @@ router.use(protect);
 // Profile management
 router.get("/profile", getProfile);
 router.put("/profile", updateProfile);
+router.post("/avatar", uploadAvatarMiddleware, uploadAvatar);
 router.delete("/account", deleteAccount);
 
 // Address management

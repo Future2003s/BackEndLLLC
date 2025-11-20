@@ -47,6 +47,11 @@ interface Config {
         maxSize: number;
         allowedTypes: string[];
     };
+    cloudinary: {
+        cloudName: string;
+        apiKey: string;
+        apiSecret: string;
+    };
     payment: {
         stripe: {
             secretKey: string;
@@ -137,6 +142,12 @@ export const config: Config = {
     upload: {
         maxSize: parseInt(process.env.UPLOAD_MAX_SIZE || "10485760", 10), // 10MB
         allowedTypes: ["image/jpeg", "image/png", "image/gif", "image/webp"]
+    },
+
+    cloudinary: {
+        cloudName: process.env.CLOUDINARY_CLOUD_NAME || "",
+        apiKey: process.env.CLOUDINARY_API_KEY || "",
+        apiSecret: process.env.CLOUDINARY_API_SECRET || ""
     },
 
     payment: {

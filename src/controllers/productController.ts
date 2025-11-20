@@ -4,6 +4,8 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { ResponseHandler } from "../utils/response";
 import { eventService } from "../services/eventService";
 import { performanceMonitor } from "../utils/performance";
+import { uploadToCloudinary } from "../utils/cloudinary";
+import { AppError } from "../utils/AppError";
 
 // @desc    Get all products
 // @route   GET /api/v1/products
@@ -233,5 +235,37 @@ export const getProductsByBrand = asyncHandler(async (req: Request, res: Respons
         result.pagination.limit,
         result.pagination.total,
         "Products by brand retrieved successfully"
+    );
+});
+
+// @desc    Upload product image
+// @route   POST /api/v1/products/images
+// @access  Private (Admin/Seller)
+export const uploadProductImage = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const file = req.file as Express.Multer.File;
+
+    if (!file) {
+        return next(new AppError("No file uploaded", 400));
+    }
+
+    // Generate unique public_id
+    const timestamp = Date.now();
+    const randomId = Math.random().toString(36).substring(2, 15);
+    const publicId = `products/${timestamp}-${randomId}`;
+
+    // Upload to Cloudinary with product image transformations
+    const cloudinaryResult = await uploadToCloudinary(file.buffer, {
+        folder: "products",
+        public_id: publicId,
+        transformation: [
+            { width: 1200, height: 1200, crop: "limit" }, // Max size, maintain aspect ratio
+            { quality: "auto", fetch_format: "auto" },
+        ],
+    });
+
+    ResponseHandler.success(
+        res,
+        { url: cloudinaryResult.secure_url, public_id: cloudinaryResult.public_id },
+        "Product image uploaded successfully"
     );
 });

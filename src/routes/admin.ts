@@ -1,6 +1,16 @@
 import { Router, Request, Response } from "express";
 import { protect, authorize } from "../middleware/auth";
 import { validateUserId, validateAdminAction, validatePagination } from "../middleware/unifiedValidation";
+import {
+    getAllUsers,
+    createUser,
+    updateUser,
+    updateUserRole,
+    updateUserStatus,
+    deleteUser,
+    resetLoginAttempts,
+    getLoginAttempts
+} from "../controllers/userController";
 
 const router = Router();
 
@@ -13,13 +23,14 @@ router.get("/dashboard", (req: Request, res: Response) => {
 });
 
 // User management
-router.get("/users", validatePagination, (req: Request, res: Response) => {
-    res.json({ message: "Get all users - Coming soon" });
-});
-
-router.put("/users/:id/status", validateUserId, validateAdminAction, (req: Request, res: Response) => {
-    res.json({ message: "Update user status - Coming soon" });
-});
+router.get("/users", validatePagination, getAllUsers);
+router.post("/users", createUser);
+router.put("/users/:id", validateUserId, updateUser);
+router.put("/users/:id/role", validateUserId, updateUserRole);
+router.put("/users/:id/status", validateUserId, updateUserStatus);
+router.delete("/users/:id", validateUserId, deleteUser);
+router.post("/users/:id/reset-login-attempts", validateUserId, resetLoginAttempts);
+router.get("/users/:id/login-attempts", validateUserId, getLoginAttempts);
 
 // Product management
 router.get("/products", validatePagination, (req: Request, res: Response) => {

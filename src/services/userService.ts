@@ -2,6 +2,8 @@ import { User, IUser } from "../models/User";
 import { AppError } from "../utils/AppError";
 import { logger } from "../utils/logger";
 
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
 interface UpdateProfileData {
     firstName?: string;
     lastName?: string;
@@ -69,6 +71,31 @@ export class UserService {
             return user;
         } catch (error) {
             logger.error("Update profile error:", error);
+            throw error;
+        }
+    }
+
+    /**
+     * Upload user avatar
+     * @param userId - User ID
+     * @param avatarUrl - Cloudinary URL or file path
+     */
+    static async uploadAvatar(userId: string, avatarUrl: string): Promise<IUser> {
+        try {
+            const user = await User.findById(userId);
+
+            if (!user) {
+                throw new AppError("User not found", 404);
+            }
+
+            // Update avatar URL (Cloudinary URL)
+            user.avatar = avatarUrl;
+            await user.save();
+
+            logger.info(`Avatar uploaded for user: ${user.email}`);
+            return user;
+        } catch (error) {
+            logger.error("Upload avatar error:", error);
             throw error;
         }
     }
@@ -272,6 +299,234 @@ export class UserService {
     /**
      * Get user statistics (for admin)
      */
+    /**
+     * Get all users (Admin only)
+     */
+    static async getAllUsers(page: number = 1, limit: number = 20): Promise<{
+        users: IUser[];
+        pagination: {
+            page: number;
+            limit: number;
+            total: number;
+            pages: number;
+        };
+    }> {
+        try {
+            const skip = (page - 1) * limit;
+            const users = await User.find()
+                .select("-password -emailVerificationToken -passwordResetToken -passwordResetExpires")
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean();
+
+            const total = await User.countDocuments();
+
+            return {
+                users: users as IUser[],
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    pages: Math.ceil(total / limit)
+                }
+            };
+        } catch (error) {
+            logger.error("Get all users error:", error);
+            throw error;
+        }
+    }
+
+    /**
+     * Update user role (Admin only)
+     */
+    static async updateUserRole(userId: string, role: "customer" | "admin" | "seller"): Promise<IUser> {
+        try {
+            const user = await User.findById(userId);
+            if (!user) {
+                throw new AppError("User not found", 404);
+            }
+
+            user.role = role;
+            await user.save();
+
+            logger.info(`User role updated: ${user.email} -> ${role}`);
+            return user;
+        } catch (error) {
+            logger.error("Update user role error:", error);
+            throw error;
+        }
+    }
+
+    /**
+     * Update user status (Admin only)
+     */
+    static async updateUserStatus(userId: string, isActive: boolean): Promise<IUser> {
+        try {
+            const user = await User.findById(userId);
+            if (!user) {
+                throw new AppError("User not found", 404);
+            }
+
+            user.isActive = isActive;
+            await user.save();
+
+            logger.info(`User status updated: ${user.email} -> ${isActive ? "active" : "inactive"}`);
+            return user;
+        } catch (error) {
+            logger.error("Update user status error:", error);
+            throw error;
+        }
+    }
+
+    /**
+     * Reset login attempts for a user (Admin only)
+     */
+    static async resetLoginAttempts(userId: string): Promise<void> {
+        try {
+            const user = await User.findById(userId);
+            if (!user) {
+                throw new AppError("User not found", 404);
+            }
+
+            // Import rate limit cache
+            const { CacheWrapper } = await import("../utils/performance");
+            const rateLimitCache = new CacheWrapper("rate_limit", 900);
+            
+            // Clear login attempts for this user's email
+            const rateLimitKey = `login_attempts:${normalizeEmail(user.email)}`;
+            await rateLimitCache.del(rateLimitKey);
+
+            logger.info(`Login attempts reset for user: ${user.email}`);
+        } catch (error) {
+            logger.error("Reset login attempts error:", error);
+            throw error;
+        }
+    }
+
+    /**
+     * Get login attempts count for a user (Admin only)
+     */
+    static async getLoginAttempts(userId: string): Promise<number> {
+        try {
+            const user = await User.findById(userId);
+            if (!user) {
+                throw new AppError("User not found", 404);
+            }
+
+            // Import rate limit cache
+            const { CacheWrapper } = await import("../utils/performance");
+            const rateLimitCache = new CacheWrapper("rate_limit", 900);
+            
+            // Get login attempts for this user's email
+            const rateLimitKey = `login_attempts:${normalizeEmail(user.email)}`;
+            const attempts = Number((await rateLimitCache.get(rateLimitKey)) || 0);
+
+            return attempts;
+        } catch (error) {
+            logger.error("Get login attempts error:", error);
+            throw error;
+        }
+    }
+
+    /**
+     * Delete user (Admin only)
+     */
+    static async deleteUser(userId: string): Promise<void> {
+        try {
+            const user = await User.findById(userId);
+            if (!user) {
+                throw new AppError("User not found", 404);
+            }
+
+            await User.findByIdAndDelete(userId);
+            logger.info(`User deleted: ${user.email}`);
+        } catch (error) {
+            logger.error("Delete user error:", error);
+            throw error;
+        }
+    }
+
+    /**
+     * Create user (Admin only)
+     */
+    static async createUser(userData: {
+        firstName: string;
+        lastName: string;
+        email: string;
+        password: string;
+        role?: "customer" | "admin" | "seller";
+        phone?: string;
+    }): Promise<IUser> {
+        try {
+            // Check if user already exists
+            const existingUser = await User.findOne({ email: userData.email });
+            if (existingUser) {
+                throw new AppError("User with this email already exists", 400);
+            }
+
+            // Create user
+            const user = await User.create({
+                firstName: userData.firstName,
+                lastName: userData.lastName,
+                email: userData.email,
+                password: userData.password,
+                role: userData.role || "customer",
+                phone: userData.phone,
+                isActive: true,
+                isEmailVerified: false
+            });
+
+            logger.info(`User created by admin: ${user.email}`);
+            return user;
+        } catch (error) {
+            logger.error("Create user error:", error);
+            throw error;
+        }
+    }
+
+    /**
+     * Update user (Admin only)
+     */
+    static async updateUser(userId: string, updateData: {
+        firstName?: string;
+        lastName?: string;
+        email?: string;
+        phone?: string;
+        role?: "customer" | "admin" | "seller";
+        isActive?: boolean;
+    }): Promise<IUser> {
+        try {
+            const user = await User.findById(userId);
+            if (!user) {
+                throw new AppError("User not found", 404);
+            }
+
+            // Check email uniqueness if email is being updated
+            if (updateData.email && updateData.email !== user.email) {
+                const existingUser = await User.findOne({ email: updateData.email });
+                if (existingUser) {
+                    throw new AppError("User with this email already exists", 400);
+                }
+                user.email = updateData.email;
+            }
+
+            if (updateData.firstName) user.firstName = updateData.firstName;
+            if (updateData.lastName) user.lastName = updateData.lastName;
+            if (updateData.phone !== undefined) user.phone = updateData.phone;
+            if (updateData.role) user.role = updateData.role;
+            if (updateData.isActive !== undefined) user.isActive = updateData.isActive;
+
+            await user.save();
+
+            logger.info(`User updated by admin: ${user.email}`);
+            return user;
+        } catch (error) {
+            logger.error("Update user error:", error);
+            throw error;
+        }
+    }
+
     static async getUserStats(): Promise<any> {
         try {
             const totalUsers = await User.countDocuments();

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { protect } from "../middleware/auth";
-import { authRateLimit, generalRateLimit, failedLoginRateLimit } from "../middleware/rateLimiting";
+import { authRateLimit, generalRateLimit } from "../middleware/rateLimiting";
 import { staticDataCache } from "../middleware/compression";
 import { ensureVietnameseEncoding, sanitizeVietnameseText } from "../middleware/encoding";
 import { validateRegister, validateLogin, noValidation } from "../middleware/workingValidation";
@@ -21,7 +21,7 @@ const router = Router();
 
 // Public routes with enhanced rate limiting
 router.post("/register", authRateLimit, ensureVietnameseEncoding, sanitizeVietnameseText, validateRegister, register);
-router.post("/login", failedLoginRateLimit, authRateLimit, validateLogin, login);
+router.post("/login", validateLogin, login);
 router.post("/logout", protect, generalRateLimit, logout); // Now requires authentication
 router.post("/refresh-token", authRateLimit, noValidation, refreshToken);
 router.post("/forgot-password", authRateLimit, noValidation, forgotPassword);

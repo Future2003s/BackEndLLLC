@@ -8,7 +8,15 @@ import { CacheWrapper, QueryAnalyzer, performanceMonitor } from "../utils/perfor
 // Create optimized cache instances for auth operations
 const authCache = new CacheWrapper("auth", 300); // 5 minutes
 const tokenBlacklistCache = new CacheWrapper("token_blacklist", 86400); // 24 hours
-const rateLimitCache = new CacheWrapper("rate_limit", 900); // 15 minutes
+const rateLimitCache = new CacheWrapper("rate_limit", 90); // 90 seconds lock window
+
+const MAX_LOGIN_ATTEMPTS = 7;
+const LOCK_DURATION_SECONDS = 90;
+const ADMIN_EMAIL_SUFFIXES = ["@admin.com"];
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+const isAdminEmail = (email: string) =>
+    ADMIN_EMAIL_SUFFIXES.some((suffix) => normalizeEmail(email).endsWith(suffix));
 
 interface RegisterData {
     firstName: string;
@@ -92,26 +100,58 @@ export class AuthService {
         return QueryAnalyzer.analyzeQuery("AuthService.login", async () => {
             try {
                 const { email, password } = loginData;
+                const normalizedEmail = normalizeEmail(email);
+                const skipRateLimit = isAdminEmail(email);
 
                 // Check rate limiting for failed login attempts
-                const rateLimitKey = `login_attempts:${email}`;
-                const attempts = Number((await rateLimitCache.get(rateLimitKey)) || 0);
+                const rateLimitKey = `login_attempts:${normalizedEmail}`;
+                const attempts = skipRateLimit
+                    ? 0
+                    : Number((await rateLimitCache.get(rateLimitKey)) || 0);
 
-                if (attempts >= 5) {
-                    throw new AppError("Too many login attempts. Please try again later.", 429);
+                if (!skipRateLimit && attempts >= MAX_LOGIN_ATTEMPTS) {
+                    const lockError = new AppError(
+                        `Too many login attempts. Please try again in ${LOCK_DURATION_SECONDS} seconds.`,
+                        429
+                    );
+                    (lockError as any).loginAttempts = {
+                        attempts: MAX_LOGIN_ATTEMPTS,
+                        maxAttempts: MAX_LOGIN_ATTEMPTS,
+                        lockDurationSeconds: LOCK_DURATION_SECONDS
+                    };
+                    throw lockError;
                 }
 
                 // Find user with password field for authentication
                 const user = await (User as any).findByEmailForAuth(email);
 
                 if (!user || !(await user.matchPassword(password))) {
-                    // Increment failed login attempts
-                    await rateLimitCache.set(rateLimitKey, attempts + 1, 900); // 15 minutes
-                    throw new AppError("Invalid credentials", 401);
+                    // Increment failed login attempts (skip for admin accounts)
+                    const newAttempts = skipRateLimit ? 0 : attempts + 1;
+
+                    if (!skipRateLimit) {
+                        await rateLimitCache.set(
+                            rateLimitKey,
+                            newAttempts,
+                            LOCK_DURATION_SECONDS
+                        );
+                    }
+
+                    const invalidError = new AppError("Invalid credentials", 401);
+                    if (!skipRateLimit) {
+                        (invalidError as any).loginAttempts = {
+                            attempts: Math.min(newAttempts, MAX_LOGIN_ATTEMPTS),
+                            maxAttempts: MAX_LOGIN_ATTEMPTS,
+                            lockDurationSeconds: LOCK_DURATION_SECONDS
+                        };
+                    }
+                    throw invalidError;
                 }
 
                 // Clear failed login attempts on successful login
+                if (!skipRateLimit) {
                 await rateLimitCache.del(rateLimitKey);
+                }
 
                 // Check if user is active
                 if (!user.isActive) {

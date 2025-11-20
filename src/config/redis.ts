@@ -22,12 +22,12 @@ class RedisCache {
         console.log("Connecting to Redis Cloud:", `${process.env.REDIS_HOST}:${process.env.REDIS_PORT}`);
 
         this.client = createClient({
-            username: process.env.REDIS_USERNAME || "default",
-            password: process.env.REDIS_PASSWORD,
+            username: "default",
+            password: "26OWIUJBCn1ZXZiuOMWqL7yRvGtDiovy",
             database: parseInt(process.env.REDIS_DB || "0", 10),
-            socket: {
-                host: process.env.REDIS_HOST || "localhost",
-                port: parseInt(process.env.REDIS_PORT || "6379", 10),
+	    socket: {
+                host: "redis-11985.c1.ap-southeast-1-1.ec2.cloud.redislabs.com",
+                port: 11985,
                 connectTimeout: 15000,
                 keepAlive: true
             }
@@ -189,7 +189,11 @@ class RedisCache {
 
         try {
             if (pattern) {
-                const keys = await this.client.keys(pattern);
+                const basePrefix = process.env.REDIS_KEY_PREFIX || "shopdev";
+                const normalizedPattern = pattern.startsWith(`${basePrefix}:`)
+                    ? pattern
+                    : `${basePrefix}:${pattern}`;
+                const keys = await this.client.keys(normalizedPattern);
                 if (keys.length > 0) {
                     await this.client.del(keys);
                 }

@@ -3,6 +3,56 @@ import { Brand } from '../models/Brand';
 import { asyncHandler } from '../utils/asyncHandler';
 import { ResponseHandler } from '../utils/response';
 import { AppError } from '../utils/AppError';
+import { Types } from 'mongoose';
+
+const slugifyName = (value: string) => {
+    return (
+        value
+            ?.toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .replace(/-{2,}/g, '-') || 'brand'
+    );
+};
+
+const buildSeoPayload = (payload: any = {}) => {
+    const keywords =
+        typeof payload.metaKeywords === 'string'
+            ? payload.metaKeywords
+                  .split(',')
+                  .map((k: string) => k.trim())
+                  .filter(Boolean)
+            : Array.isArray(payload.metaKeywords)
+            ? payload.metaKeywords
+            : payload.seo?.keywords;
+
+    return {
+        title: payload.metaTitle ?? payload.seo?.title,
+        description: payload.metaDescription ?? payload.seo?.description,
+        keywords
+    };
+};
+
+const ensureUniqueSlug = async (baseSlug: string, excludeId?: string) => {
+    let slug = baseSlug;
+    let counter = 1;
+
+    const buildQuery = () => {
+        const query: any = { slug };
+        if (excludeId) {
+            query._id = { $ne: new Types.ObjectId(excludeId) };
+        }
+        return query;
+    };
+
+    while (await Brand.exists(buildQuery())) {
+        slug = `${baseSlug}-${counter++}`;
+    }
+
+    return slug;
+};
 
 // @desc    Get all brands
 // @route   GET /api/v1/brands
@@ -74,15 +124,23 @@ export const getBrandBySlug = asyncHandler(async (req: Request, res: Response, n
 // @route   POST /api/v1/brands
 // @access  Private (Admin)
 export const createBrand = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const { name, description, logo, website, isActive, seo } = req.body;
+    const { name, description, logo, website, isActive } = req.body;
+
+    if (!name?.trim()) {
+        return next(new AppError('Brand name is required', 400));
+    }
+
+    const baseSlug = slugifyName(name);
+    const slug = await ensureUniqueSlug(baseSlug);
 
     const brand = await Brand.create({
-        name,
+        name: name.trim(),
+        slug,
         description,
         logo,
         website,
         isActive,
-        seo
+        seo: buildSeoPayload(req.body)
     });
 
     ResponseHandler.created(res, brand, 'Brand created successfully');
@@ -92,11 +150,27 @@ export const createBrand = asyncHandler(async (req: Request, res: Response, next
 // @route   PUT /api/v1/brands/:id
 // @access  Private (Admin)
 export const updateBrand = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const brand = await Brand.findByIdAndUpdate(
-        req.params.id,
-        req.body,
-        { new: true, runValidators: true }
-    );
+    const updatePayload: any = { ...req.body };
+
+    if (req.body.name?.trim()) {
+        const baseSlug = slugifyName(req.body.name);
+        updatePayload.slug = await ensureUniqueSlug(baseSlug, req.params.id);
+        updatePayload.name = req.body.name.trim();
+    }
+
+    if (
+        req.body.metaTitle ||
+        req.body.metaDescription ||
+        req.body.metaKeywords ||
+        req.body.seo
+    ) {
+        updatePayload.seo = buildSeoPayload(req.body);
+    }
+
+    const brand = await Brand.findByIdAndUpdate(req.params.id, updatePayload, {
+        new: true,
+        runValidators: true
+    });
 
     if (!brand) {
         return next(new AppError('Brand not found', 404));

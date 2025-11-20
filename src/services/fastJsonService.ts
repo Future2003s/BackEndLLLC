@@ -149,8 +149,22 @@ class FastJsonService {
                     success: { type: "boolean" },
                     message: { type: "string" },
                     data: {
+                        anyOf: [
+                            {
+                                type: "array",
+                                items: {
+                                    type: "object",
+                                    additionalProperties: true
+                                }
+                            },
+                            {
                         type: "object",
-                        additionalProperties: true // Allow any additional properties
+                                additionalProperties: true
+                            },
+                            {
+                                type: ["string", "number", "boolean", "null"]
+                            }
+                        ]
                     },
                     language: { type: "string" },
                     pagination: {

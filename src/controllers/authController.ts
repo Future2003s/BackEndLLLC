@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { AuthService } from "../services/authService";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ResponseHandler } from "../utils/response";
+import { AppError } from "../utils/AppError";
 
 // @desc    Register user
 // @route   POST /api/v1/auth/register
@@ -27,9 +28,41 @@ export const register = asyncHandler(async (req: Request, res: Response, next: N
 export const login = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const { email, password } = req.body;
 
+    try {
     const result = await AuthService.login({ email, password });
+        return ResponseHandler.authSuccess(res, result, "Login successful");
+    } catch (error) {
+        if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 429)) {
+            const attemptInfo = (error as any)?.loginAttempts;
 
-    ResponseHandler.authSuccess(res, result, "Login successful");
+            if (attemptInfo) {
+                const attemptsRemaining = Math.max(
+                    attemptInfo.maxAttempts - attemptInfo.attempts,
+                    0
+                );
+
+                const message =
+                    error.statusCode === 429
+                        ? `Bạn đã vượt quá ${attemptInfo.maxAttempts} lần đăng nhập sai. Tài khoản tạm khóa ${attemptInfo.lockDurationSeconds} giây.`
+                        : `Email hoặc mật khẩu không đúng. Bạn đã nhập sai ${attemptInfo.attempts}/${attemptInfo.maxAttempts} lần. ${
+                              attemptsRemaining > 0
+                                  ? `Bạn còn ${attemptsRemaining} lần thử trong ${attemptInfo.lockDurationSeconds} giây.`
+                                  : `Nếu tiếp tục sai, tài khoản sẽ bị khóa ${attemptInfo.lockDurationSeconds} giây.`
+                          }`;
+
+                return res.status(error.statusCode).json({
+                    success: false,
+                    error: message,
+                    attemptsUsed: attemptInfo.attempts,
+                    attemptsRemaining,
+                    maxAttempts: attemptInfo.maxAttempts,
+                    lockDurationSeconds: attemptInfo.lockDurationSeconds
+                });
+            }
+        }
+
+        throw error;
+    }
 });
 
 // @desc    Logout user
