@@ -129,7 +129,7 @@ export class ProductService {
             await this.invalidateProductCache();
             await optimizedPagination.clearCache();
             if (productData.isFeatured) {
-                await this.invalidateProductCache('featured:*');
+                await this.invalidateProductCache("featured:*");
             }
 
             logger.info(`Product created: ${product.name} by user: ${userId}`);
@@ -303,7 +303,8 @@ export class ProductService {
 
             // Check if isFeatured is being updated
             const wasFeatured = product.isFeatured;
-            const isFeaturedUpdated = sanitizedUpdate.hasOwnProperty('isFeatured') && sanitizedUpdate.isFeatured !== wasFeatured;
+            const isFeaturedUpdated =
+                sanitizedUpdate.hasOwnProperty("isFeatured") && sanitizedUpdate.isFeatured !== wasFeatured;
 
             // Update product
             Object.assign(product, sanitizedUpdate);
@@ -316,15 +317,21 @@ export class ProductService {
 
             // Invalidate caches so subsequent fetches don't serve stale data
             await this.invalidateProductCache(`product:${productId}`); // direct product cache
-            await this.invalidateProductCache(); // all product list caches
-            
+            await this.cache.invalidatePattern("*"); // all product list caches
+
             // Invalidate featured products cache if isFeatured was updated or if product status/visibility changed
-            if (isFeaturedUpdated || sanitizedUpdate.hasOwnProperty('status') || sanitizedUpdate.hasOwnProperty('isVisible')) {
+            if (
+                isFeaturedUpdated ||
+                sanitizedUpdate.hasOwnProperty("status") ||
+                sanitizedUpdate.hasOwnProperty("isVisible")
+            ) {
                 // Invalidate all featured product caches (different limits)
-                await this.invalidateProductCache('featured:*');
-                logger.info(`Featured products cache invalidated due to isFeatured/status/isVisible change for product ${productId}`);
+                await this.invalidateProductCache("featured:*");
+                logger.info(
+                    `Featured products cache invalidated due to isFeatured/status/isVisible change for product ${productId}`
+                );
             }
-            
+
             await optimizedPagination.clearCache(); // clear pagination caches
 
             await product.populate(["category", "brand", "createdBy"]);
@@ -348,7 +355,10 @@ export class ProductService {
             await Product.findByIdAndDelete(productId);
 
             // Invalidate cache
-            await this.invalidateProductCache(productId);
+            await this.cache.del(`product:${productId}`);
+
+            // Invalidate all list caches
+            await this.invalidateProductCache();
 
             logger.info(`Product deleted: ${product.name}`);
         } catch (error) {
@@ -457,13 +467,19 @@ export class ProductService {
             }
 
             logger.info("Featured products cache MISS: Fetching from database");
-            
+
             // Debug: Check counts
             const totalFeatured = await Product.countDocuments({ isFeatured: true });
             const activeFeatured = await Product.countDocuments({ isFeatured: true, status: "active" });
-            const visibleActiveFeatured = await Product.countDocuments({ isFeatured: true, status: "active", isVisible: true });
-            
-            logger.info(`Featured products debug: total with isFeatured=true: ${totalFeatured}, active: ${activeFeatured}, visible+active: ${visibleActiveFeatured}`);
+            const visibleActiveFeatured = await Product.countDocuments({
+                isFeatured: true,
+                status: "active",
+                isVisible: true
+            });
+
+            logger.info(
+                `Featured products debug: total with isFeatured=true: ${totalFeatured}, active: ${activeFeatured}, visible+active: ${visibleActiveFeatured}`
+            );
 
             const products = await Product.find({
                 isFeatured: true,
@@ -477,9 +493,11 @@ export class ProductService {
                 .lean();
 
             logger.info(`Found ${products.length} featured products from database`);
-            
+
             if (products.length === 0) {
-                logger.warn("⚠️ No featured products found. Check if products have isFeatured=true, status='active', and isVisible=true");
+                logger.warn(
+                    "⚠️ No featured products found. Check if products have isFeatured=true, status='active', and isVisible=true"
+                );
             }
             await this.cache.set(cacheKey, products, CACHE_TTL.MEDIUM);
             return products as IProduct[];
